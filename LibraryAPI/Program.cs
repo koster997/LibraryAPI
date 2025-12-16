@@ -4,12 +4,20 @@ using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// DbContext – SQLite, plik library.db w katalogu projektu
+// ------------------------------------------------------
+// 1. Konfiguracja DbContext (SQLite + ConnectionString)
+// ------------------------------------------------------
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")
-                     ?? "Data Source=library.db"));
+    options.UseSqlite(
+        builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? "Data Source=library.db"
+    )
+);
 
-// Kontrolery + ustawienia JSON
+// ------------------------------------------------------
+// 2. Kontrolery + ustawienia JSON
+//    - wy³¹czamy camelCase (u¿ywamy atrybutów JsonPropertyName)
+// ------------------------------------------------------
 builder.Services.AddControllers()
     .AddJsonOptions(opts =>
     {
@@ -23,13 +31,26 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// automatyczne migracje przy starcie (dzia³a nawet bez migracji, tylko utworzy DB)
+// ------------------------------------------------------
+// 3. Inicjalizacja bazy danych
+//    UWAGA: kasujemy bazê przy ka¿dym starcie i odtwarzamy z migracji.
+//    Dziêki temu kolejne uruchomienia testów Elm bêd¹ zawsze startowa³y od
+//    pustej bazy, bez "œmieci" z poprzednich testów.
+// ------------------------------------------------------
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+    // Usuwa plik library.db jeœli istnieje
+    db.Database.EnsureDeleted();
+
+    // Tworzy bazê wg migracji (InitialCreate itd.)
     db.Database.Migrate();
 }
 
+// ------------------------------------------------------
+// 4. Potok HTTP
+// ------------------------------------------------------
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
@@ -37,12 +58,15 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+// jeœli wolisz bez HTTPS, mo¿esz usun¹æ tê liniê
 app.UseHttpsRedirection();
 
-// bardzo wa¿ne – ¿eby serwowaæ index.html i main.js
+// statyczne pliki – tu trafi index.html + main.js z testami
 app.UseStaticFiles();
 
 app.UseAuthorization();
+
+// mapowanie kontrolerów /authors, /books, /copies itd.
 app.MapControllers();
 
 app.Run();
